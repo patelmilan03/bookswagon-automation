@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime, timezone
 
 import requests
 import cloudscraper
@@ -14,60 +15,116 @@ scraper = cloudscraper.create_scraper(
 )
 
 
-def get_price(url, retries=2):
-    """Fetch the selling price from a Bookswagon product page."""
-    api_key = os.environ.get("SCRAPER_API_KEY")
+STATUSES = ("tracking", "paused", "bought")
 
-    for attempt in range(retries + 1):
+
+class PriceNotFound(Exception):
+    """The page loaded but has no usable price. Retrying will not help."""
+
+
+class QuotaExceeded(Exception):
+    """ScraperAPI refused the request (HTTP 403). Retrying will not help."""
+
+
+def parse_price(html, url):
+    """Read the selling price from the page's schema.org Product data (JSON-LD)."""
+    soup = BeautifulSoup(html, "html.parser")
+    isbn = url.rstrip("/").split("/")[-1]
+
+    for tag in soup.find_all("script", type="application/ld+json"):
         try:
-            if api_key:
-                # Route through ScraperAPI to bypass IP blocks in CI.
-                # Timeout is generous because ScraperAPI's own anti-bot
-                # bypass for protected sites can take well over 30s.
-                payload = {'api_key': api_key, 'url': url}
-                resp = requests.get('https://api.scraperapi.com', params=payload, timeout=70)
-            else:
-                # Local execution using cloudscraper
-                resp = scraper.get(url, timeout=20)
+            data = json.loads(tag.string or "")
+        except ValueError:
+            continue
+        items = data if isinstance(data, list) else [data]
+        for item in items:
+            if not isinstance(item, dict) or item.get("@type") != "Product":
+                continue
+            page_isbn = str(item.get("gtin13") or item.get("sku") or isbn)
+            if page_isbn != isbn:
+                raise PriceNotFound(f"Page is for a different book ({page_isbn})")
+            offers = item.get("offers") or {}
+            if isinstance(offers, list):
+                offers = offers[0] if offers else {}
+            try:
+                price = float(str(offers.get("price")).replace(",", ""))
+            except ValueError:
+                price = 0
+            if price > 0:
+                return price
 
-            resp.raise_for_status()
+    raise PriceNotFound("No price in the page data (site layout may have changed)")
 
-            soup = BeautifulSoup(resp.text, "html.parser")
 
-            price_el = soup.find(class_="originalprice")
-            if not price_el:
-                raise ValueError("Could not find price element (class='originalprice') on page")
+def describe_error(e):
+    """Short error text that never contains a URL, since URLs carry API keys."""
+    if isinstance(e, (PriceNotFound, QuotaExceeded)):
+        return str(e)
+    response = getattr(e, "response", None)
+    if response is not None:
+        return f"HTTP {response.status_code}"
+    return type(e).__name__
 
-            price_text = price_el.text.strip()
-            clean_price = float(price_text.replace('₹', '').replace(',', '').strip())
-            return clean_price
-        except requests.exceptions.HTTPError as e:
-            status = e.response.status_code if e.response is not None else None
-            if status == 429 and attempt < retries:
-                retry_after = e.response.headers.get("Retry-After")
-                wait = float(retry_after) if retry_after and retry_after.strip().isdigit() else 3 * (attempt + 1)
-                print(f"    ⚠️  Rate limited (429), retrying in {wait}s...")
-                time.sleep(wait)
-            elif attempt < retries:
-                wait = 3 * (attempt + 1)
-                print(f"    ⚠️  Attempt {attempt + 1} failed, retrying in {wait}s...")
-                time.sleep(wait)
-            else:
-                raise
+
+def fetch_direct(url):
+    resp = scraper.get(url, timeout=20)
+    resp.raise_for_status()
+    return resp.text
+
+
+def fetch_via_scraperapi(url):
+    # Timeout is generous because ScraperAPI's own anti-bot bypass can take
+    # well over 30s.
+    payload = {"api_key": os.environ["SCRAPER_API_KEY"], "url": url}
+    resp = requests.get("https://api.scraperapi.com", params=payload, timeout=70)
+    if resp.status_code == 403:
+        raise QuotaExceeded("ScraperAPI returned 403 (monthly credits probably used up)")
+    resp.raise_for_status()
+    return resp.text
+
+
+def get_price(url):
+    """Fetch the selling price, trying a free direct request first.
+
+    ScraperAPI charges for every page it returns, so it is only used when the
+    direct request fails (for example because the CI runner's IP is blocked).
+    """
+    if os.environ.get("SCRAPER_API_KEY"):
+        attempts = [fetch_direct, fetch_via_scraperapi, fetch_via_scraperapi]
+    else:
+        attempts = [fetch_direct] * 3
+
+    for i, fetch in enumerate(attempts):
+        try:
+            return parse_price(fetch(url), url)
         except Exception as e:
-            if attempt < retries:
-                wait = 3 * (attempt + 1)
-                print(f"    ⚠️  Attempt {attempt + 1} failed, retrying in {wait}s...")
-                time.sleep(wait)
-            else:
+            last = i == len(attempts) - 1
+            # A direct request can get a block page instead of the product, so
+            # a missing price is only final when no other source is left.
+            final = isinstance(e, QuotaExceeded) or (
+                isinstance(e, PriceNotFound) and attempts[-1] is fetch
+            )
+            if last or final:
                 raise
+            source = "Direct request" if fetch is fetch_direct else "ScraperAPI"
+            wait = 3 * (i + 1)
+            print(f"    ⚠️  {source} failed ({describe_error(e)}), trying again in {wait}s...")
+            time.sleep(wait)
 
 
 def load_books():
-    """Load book list from books.json (same directory as this script)."""
+    """Load book list from books.json (same directory as this script).
+
+    Each book has a status: "tracking" (checked every run), "paused", or
+    "bought". Only "tracking" books are fetched; the rest keep their history.
+    """
     config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "books.json")
     with open(config_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+        books = json.load(f)
+    for book in books:
+        if book.setdefault("status", "tracking") not in STATUSES:
+            raise ValueError(f"books.json: unknown status {book['status']!r} for {book['name']}")
+    return books
 
 
 def _history_path():
@@ -75,7 +132,7 @@ def _history_path():
 
 
 def load_history():
-    """Load last-seen prices per book URL (same directory as this script)."""
+    """Load the recorded prices per book URL (same directory as this script)."""
     path = _history_path()
     if not os.path.exists(path):
         return {}
@@ -84,9 +141,19 @@ def load_history():
 
 
 def save_history(history):
-    """Persist last-seen prices per book URL."""
+    """Persist the recorded prices per book URL."""
     with open(_history_path(), "w", encoding="utf-8") as f:
         json.dump(history, f, indent=2, ensure_ascii=False)
+
+
+def record_price(history, url, price):
+    """Store the latest price, adding a dated entry only when it changed."""
+    entry = history.setdefault(url, {})
+    changes = entry.setdefault("history", [])
+    if not changes or changes[-1]["price"] != price:
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        changes.append({"date": today, "price": price})
+    entry["price"] = price
 
 
 def fetch_all_prices(books, history):
@@ -111,21 +178,22 @@ def fetch_all_prices(books, history):
                 "previous_price": previous_price,
                 "dropped": dropped,
             })
-            history[url] = {"price": price}
+            record_price(history, url, price)
             if dropped:
                 print(f"  📉 {name}: ₹{previous_price} → ₹{price}")
             else:
                 print(f"  ✅ {name}: ₹{price}")
         except Exception as e:
+            error = describe_error(e)
             results.append({
                 "name": name,
                 "url": url,
                 "price": None,
-                "error": str(e),
+                "error": error,
                 "previous_price": None,
                 "dropped": False,
             })
-            print(f"  ❌ {name}: Failed — {e}")
+            print(f"  ❌ {name}: Failed — {error}")
         # Small delay between requests to avoid rate limiting
         if i < len(books) - 1:
             time.sleep(2)
@@ -177,7 +245,48 @@ def build_drop_alert(results, bold="*"):
     return "\n".join(lines)
 
 
+def build_failure_alert(results, bold="*"):
+    """Build an alert listing books that could not be checked, or None."""
+    failed = [r for r in results if r["error"]]
+    if not failed:
+        return None
+
+    lines = [f"{bold}⚠️ Price check failed for {len(failed)} of {len(results)} book(s){bold}", ""]
+    for r in failed:
+        lines.append(f"❌ {bold}{r['name']}{bold}: {r['error']}")
+    return "\n".join(lines)
+
+
+def split_message(message, limit=1900):
+    """Split on line breaks so each part fits Discord's 2000-character limit."""
+    parts, current = [], ""
+    for line in message.split("\n"):
+        line = line[:limit]
+        if current and len(current) + len(line) + 1 > limit:
+            parts.append(current)
+            current = line
+        else:
+            current = f"{current}\n{line}" if current else line
+    if current.strip():
+        parts.append(current)
+    return parts
+
+
 # ─── Notification Channels ────────────────────────────────────────────
+# Each sender returns False only when a configured channel failed.
+
+def _post(channel, url, **kwargs):
+    try:
+        resp = requests.post(url, timeout=10, **kwargs)
+    except requests.exceptions.RequestException as e:
+        print(f"❌ {channel}: failed — {type(e).__name__}")
+        return False
+    if resp.ok:
+        print(f"✅ {channel}: sent")
+        return True
+    print(f"❌ {channel}: failed — {resp.status_code} {resp.text[:200]}")
+    return False
+
 
 def send_telegram(message):
     """Send message via Telegram Bot API. Requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID."""
@@ -185,15 +294,9 @@ def send_telegram(message):
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
         print("⏭️  Telegram: skipped (secrets not configured)")
-        return
-
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
+        return True
     payload = {"chat_id": chat_id, "text": message, "parse_mode": "Markdown"}
-    resp = requests.post(url, json=payload, timeout=10)
-    if resp.ok:
-        print("✅ Telegram: sent")
-    else:
-        print(f"❌ Telegram: failed — {resp.status_code} {resp.text[:200]}")
+    return _post("Telegram", f"https://api.telegram.org/bot{token}/sendMessage", json=payload)
 
 
 def send_discord(message):
@@ -201,14 +304,9 @@ def send_discord(message):
     webhook_url = os.environ.get("DISCORD_WEBHOOK_URL")
     if not webhook_url:
         print("⏭️  Discord: skipped (secret not configured)")
-        return
-
-    payload = {"content": message}
-    resp = requests.post(webhook_url, json=payload, timeout=10)
-    if resp.ok:
-        print("✅ Discord: sent")
-    else:
-        print(f"❌ Discord: failed — {resp.status_code} {resp.text[:200]}")
+        return True
+    # A list, not a generator, so every part is sent even if one fails.
+    return all([_post("Discord", webhook_url, json={"content": part}) for part in split_message(message)])
 
 
 def send_ntfy(message):
@@ -216,53 +314,67 @@ def send_ntfy(message):
     topic = os.environ.get("NTFY_TOPIC")
     if not topic:
         print("⏭️  ntfy: skipped (secret not configured)")
-        return
-
+        return True
     # Strip markdown formatting for plain-text push notification
     plain = message.replace("*", "")
-    resp = requests.post(
+    return _post(
+        "ntfy",
         f"https://ntfy.sh/{topic}",
         data=plain.encode("utf-8"),
         headers={"Title": "Bookswagon Price Alert", "Priority": "default"},
-        timeout=10,
     )
-    if resp.ok:
-        print("✅ ntfy: sent")
-    else:
-        print(f"❌ ntfy: failed — {resp.status_code} {resp.text[:200]}")
+
+
+def notify(message, discord_message):
+    """Send to every channel. Returns False if any configured channel failed."""
+    return all([send_telegram(message), send_discord(discord_message), send_ntfy(message)])
 
 
 # ─── Main ─────────────────────────────────────────────────────────────
 
-if __name__ == "__main__":
-    books = load_books()
+def main():
+    """Run one price check. Returns the process exit code."""
+    all_books = load_books()
+    books = [b for b in all_books if b["status"] == "tracking"]
     history = load_history()
-    print(f"Tracking {len(books)} book(s)...\n")
+    print(f"Tracking {len(books)} of {len(all_books)} book(s)...\n")
+    if not books:
+        print("Nothing to track.")
+        return 0
 
     results = fetch_all_prices(books, history)
     save_history(history)
+    delivered = True
 
     # Immediate alert on price drops, regardless of digest schedule
-    drop_alert_tg = build_drop_alert(results, bold="*")
-    if drop_alert_tg:
+    drop_alert = build_drop_alert(results, bold="*")
+    if drop_alert:
         print("\n--- Sending Price Drop Alerts ---")
-        send_telegram(drop_alert_tg)
-        send_discord(build_drop_alert(results, bold="**"))
-        send_ntfy(drop_alert_tg)
+        delivered &= notify(drop_alert, build_drop_alert(results, bold="**"))
 
     # Full digest: always on local runs; on GitHub Actions only on the
     # evening run (SEND_DIGEST=false skips it for the morning run).
-    send_digest = os.environ.get("SEND_DIGEST", "true").lower() == "true"
-    if send_digest:
-        tg_message = build_message(results)
-        discord_message = build_discord_message(results)
-
+    failure_alert = build_failure_alert(results, bold="*")
+    if os.environ.get("SEND_DIGEST", "true").lower() == "true":
+        message = build_message(results)
         print("\n--- Report ---")
-        print(tg_message)
-
+        print(message)
         print("\n--- Sending Digest Notifications ---")
-        send_telegram(tg_message)
-        send_discord(discord_message)
-        send_ntfy(tg_message)
+        delivered &= notify(message, build_discord_message(results))
     else:
         print("\n--- Skipping digest (morning run) ---")
+        # The digest already lists failures, so only alert when it is skipped.
+        if failure_alert:
+            print("\n--- Sending Failure Alert ---")
+            delivered &= notify(failure_alert, build_failure_alert(results, bold="**"))
+
+    # A non-zero exit turns the GitHub Actions run red.
+    if failure_alert:
+        print(f"\n{sum(1 for r in results if r['error'])} of {len(results)} book(s) failed")
+    if not delivered:
+        print("\nAt least one notification was not delivered")
+    return 1 if failure_alert or not delivered else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

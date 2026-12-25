@@ -1,22 +1,27 @@
 [
   {
     "name": "Red Rising Book 2 Golden Son | Pub: Hodder & Stoughton",
-    "url": "https://www.bookswagon.com/book/golden-son-pierce-brown/9781444759037"
+    "url": "https://www.bookswagon.com/book/golden-son-pierce-brown/9781444759037",
+    "status": "bought"
   },
   {
     "name": "Red Rising Book 2 Golden Son | Pub: Random House USA Inc",
-    "url": "https://www.bookswagon.com/book/golden-son-pierce-brown/9780345539816"
+    "url": "https://www.bookswagon.com/book/golden-son-pierce-brown/9780345539816",
+    "status": "bought"
   },
   {
     "name": "Dungeon Crawler Carl Paperback",
-    "url": "https://www.bookswagon.com/book/dungeon-crawler-carl-matt-dinniman/9780241816271"
+    "url": "https://www.bookswagon.com/book/dungeon-crawler-carl-matt-dinniman/9780241816271",
+    "status": "paused"
   },
   {
     "name": "Dungeon Crawler Carl Hardback",
-    "url": "https://www.bookswagon.com/book/dungeon-crawler-carl-matt-dinniman/9780593820247"
+    "url": "https://www.bookswagon.com/book/dungeon-crawler-carl-matt-dinniman/9780593820247",
+    "status": "paused"
   },
   {
     "name": "Red Rising 3 : Morning Star",
-    "url": "https://www.bookswagon.com/book/morning-star-pierce-brown/9781444759075"
+    "url": "https://www.bookswagon.com/book/morning-star-pierce-brown/9781444759075",
+    "status": "tracking"
   }
 ]

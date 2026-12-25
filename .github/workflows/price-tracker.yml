@@ -6,8 +6,13 @@ permissions:
 on:
   schedule:
     # 8:00 AM IST = 2:30 AM UTC | 8:00 PM IST = 2:30 PM UTC
-    - cron: '30 2,14 * * *'
+    # Keep these as two entries: SEND_DIGEST below compares against the second.
+    - cron: '30 2 * * *'
+    - cron: '30 14 * * *'
   workflow_dispatch: # allows manual trigger from Actions tab
+
+concurrency:
+  group: price-tracker
 
 jobs:
   track-prices:
@@ -17,10 +22,10 @@ jobs:
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -39,7 +44,10 @@ jobs:
           SEND_DIGEST: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '30 14 * * *' }}
         run: python tracker.py
 
+      # These two run even when the tracker fails, so prices that were fetched
+      # are kept and the schedule stays alive during a long outage.
       - name: Commit price history if changed
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -48,10 +56,13 @@ jobs:
             echo "No price changes to commit"
           else
             git commit -m "chore: update price history [skip ci]"
+            # The dashboard may have committed books.json during this run
+            git pull --rebase
             git push
           fi
 
       - name: Keepalive commit if repo idle
+        if: ${{ !cancelled() }}
         run: |
           # Only commits if the repo hasn't had activity in a while, instead
           # of unconditionally on every run (prevents GitHub from disabling
@@ -64,6 +75,7 @@ jobs:
           echo "Days since last commit: $days_since"
           if [ "$days_since" -ge 45 ]; then
             git commit --allow-empty -m "ci: keepalive commit [skip ci]"
+            git pull --rebase
             git push
           else
             echo "Repo active, skipping keepalive"
