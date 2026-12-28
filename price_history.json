@@ -98,7 +98,7 @@
     ]
   },
   "https://www.bookswagon.com/book/morning-star-pierce-brown/9781444759075": {
-    "price": 1051.0,
+    "price": 1085.0,
     "history": [
       {
         "date": "2026-09-13",
@@ -143,6 +143,10 @@
       {
         "date": "2026-12-25",
         "price": 1051.0
+      },
+      {
+        "date": "2026-12-28",
+        "price": 1085.0
       }
     ]
   },
