@@ -8,8 +8,8 @@
 <title>Book prices</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='5' fill='%23ff7a6b'/%3E%3Cpath d='M5 4h6M5 6.5h6M5 4c5 0 5 5 0 5l4 4' stroke='%23141414' stroke-width='1.4' fill='none'/%3E%3C/svg%3E">
 <!-- Raise ?v= when any of these files change, or browsers may mix old and new copies for 10 minutes. -->
-<script src="palette.js?v=2"></script>
-<link rel="stylesheet" href="style.css?v=2">
+<script src="palette.js?v=3"></script>
+<link rel="stylesheet" href="style.css?v=3">
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap">
 </head>
 <body>
@@ -60,6 +60,19 @@
   </form>
 </dialog>
 
+<dialog id="top" aria-labelledby="top-title">
+  <form id="top-form">
+    <h2 id="top-title">Choose top books</h2>
+    <p class="note">Pick the books to compare at the top. With none picked, all tracked books are shown.</p>
+    <div id="top-list"></div>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button class="button primary">Save</button>
+      <button class="button" type="button" data-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="prices" aria-labelledby="prices-title">
   <h2 id="prices-title"></h2>
   <div id="prices-table"></div>
@@ -88,7 +101,7 @@
   </form>
 </dialog>
 <script src="vendor/anime-4.5.0.umd.min.js"></script>
-<script src="motion.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="motion.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

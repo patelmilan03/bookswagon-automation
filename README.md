@@ -10,6 +10,7 @@ It runs completely automatically using GitHub Actions twice a day.
    - `tracking`: checked on every run
    - `paused`: not checked, can be resumed
    - `bought`: not checked, kept for its price history
+   - Optional `"pinned": true` shows the book in the dashboard's Top books. With none pinned, all tracked books are shown.
 2. **`tracker.py`**: Reads each price from the product data (JSON-LD) in the Bookswagon page. It tries a free direct request first and only uses **ScraperAPI** if that fails, because ScraperAPI charges for every page it returns.
 3. **`price_history.json`**: Updated by the script. Stores the latest price and a dated entry for every price change. Committed back to the repo after each run that changes a price.
 4. **GitHub Actions (`.github/workflows/price-tracker.yml`)**: Runs the script at 8:00 AM and 8:00 PM IST every day. GitHub often starts scheduled runs several hours late.

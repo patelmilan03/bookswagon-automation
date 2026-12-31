@@ -34,7 +34,6 @@ h1 { font-size: 40px; line-height: 1; font-weight: 500; letter-spacing: -.04em; 
 }
 .empty { grid-column: 1 / -1; color: var(--fgm); }
 .w2 { grid-column: span 2; } .w3 { grid-column: span 3; } .w4 { grid-column: span 4; }
-.h2 { grid-row: span 2; }
 
 .tile {
   position: relative; display: flex; flex-direction: column; min-width: 0; padding: 22px 24px; border-radius: 30px;
@@ -67,19 +66,39 @@ h1 { font-size: 40px; line-height: 1; font-weight: 500; letter-spacing: -.04em; 
 .more { flex: none; width: 36px; height: 36px; margin: -6px -8px 0 0; border: 0; border-radius: 50%; background: var(--track); color: var(--ink); font-size: 14px; letter-spacing: 1px; line-height: 1; }
 .more:hover { background: var(--ink); color: var(--fill); }
 
-/* ---------- Book tiles ---------- */
-.cover { flex: none; width: 76px; height: 114px; object-fit: cover; border-radius: 8px; background: var(--track); }
-.lead { display: flex; gap: 18px; min-width: 0; flex: 1; }
-.lead > div { min-width: 0; }
-.w2 .lead .big { margin-top: 14px; }
-.small .big { font-size: 42px; margin-top: 10px; }
-.h2 .plot { flex: 1; min-height: 210px; margin-top: 18px; }
-.small .plot { height: 44px; margin-top: 12px; }
+/* ---------- Books ---------- */
+.cover { flex: none; width: 38px; height: 57px; object-fit: cover; border-radius: 6px; background: var(--track); }
+.books { list-style: none; }
+.books li { display: flex; align-items: center; gap: 14px; }
+.books .more { margin: 0; }
+.name { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
+.name small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.books b { font-size: 20px; font-weight: 500; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.count { font-size: 42px; font-weight: 500; line-height: .9; letter-spacing: -.045em; }
+
+.split { flex: 1; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px; margin-top: 18px; }
+.split .books { display: grid; gap: 8px; align-content: start; }
+.split .books li { gap: 8px; }
+.pickrow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 9px 16px 9px 10px; border: 0; border-radius: 20px; background: var(--track); color: var(--ink); text-align: left; }
+.pickrow:hover { background: color-mix(in oklab, var(--ink) 22%, var(--fill)); }
+.pickrow[aria-pressed=true] { background: var(--ink); color: var(--fill); }
+.pickrow small { color: inherit; }
+.stage { display: flex; flex-direction: column; min-width: 0; }
+.hero .title { font-size: 16px; letter-spacing: 0; text-transform: none; }
+.hero .big { margin-top: 8px; }
+.stage .plot { flex: 1; min-height: 240px; margin-top: 18px; }
+
+.shelf .books { margin-top: 14px; }
+.shelf .books li { padding: 10px 0; border-top: 1px solid var(--hair); }
+.shelf .books li:first-child { border-top: 0; }
+.shelf .plot { flex: none; width: 96px; height: 36px; }
+.shelf .plot .series { stroke-width: 2.5; }
+.faint { opacity: .38; }
+.plot .series.faint { stroke-width: 2.5; }
 .plot { position: relative; }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: pan-y; }
 .plot .rule { stroke: var(--hair); stroke-width: 1; }
 .plot .series { fill: none; stroke: var(--chart); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
-.small .plot .series { stroke-width: 2.5; }
 .plot .halo { fill: var(--chart); opacity: .22; }
 .plot .dot { fill: var(--chart); }
 .plot .cross { stroke: var(--muted); stroke-width: 1; }
@@ -97,12 +116,6 @@ h1 { font-size: 40px; line-height: 1; font-weight: 500; letter-spacing: -.04em; 
 .ends b { display: block; color: var(--ink); font-size: 15px; font-weight: 500; }
 .ends span:last-child { text-align: right; }
 
-.rows { list-style: none; margin-top: 12px; }
-.rows li { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; border-top: 1px solid var(--hair); font-size: 14px; }
-.rows li:first-child { border-top: 0; }
-.rows span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rows b { font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
-
 .arrow { display: block; width: 34px; height: 34px; margin-bottom: 4px; }
 .month { flex: 1; display: flex; gap: 24px; justify-content: space-between; }
 .month .big { margin-top: 10px; }
@@ -114,7 +127,6 @@ h1 { font-size: 40px; line-height: 1; font-weight: 500; letter-spacing: -.04em; 
 
 .cta { justify-content: space-between; align-items: flex-start; border: 0; text-align: left; color: var(--ink); }
 .cta .huge { color: var(--c); font-size: clamp(44px, 6vw, 80px); font-weight: 500; line-height: .95; letter-spacing: -.05em; }
-.cta.w1 .huge { font-size: 48px; }
 
 /* ---------- Menu and dialogs ---------- */
 .menu { position: fixed; inset: auto; min-width: 190px; max-width: min(340px, calc(100vw - 24px)); padding: 6px; border: 0; border-radius: 20px; background: var(--fg); color: var(--chrome); transform-origin: top right; }
@@ -132,6 +144,10 @@ input { width: 100%; min-height: 46px; padding: 8px 16px; border: 1.5px solid va
 .note { margin-top: 8px; font-size: 13px; color: var(--fgm); }
 .error { margin-top: 12px; font-weight: 500; color: #b3261e; }
 [data-mode=dark] .error { color: #ff9c93; }
+.pick { display: flex; align-items: center; gap: 14px; margin: 0; padding: 10px 0; border-top: 1px solid color-mix(in oklab, var(--fg) 14%, var(--chrome)); color: var(--fg); font-size: 15px; cursor: pointer; }
+.pick:first-child { border-top: 0; }
+.pick input { flex: none; width: 22px; min-height: 22px; accent-color: var(--fg); }
+.pick small { display: block; font-size: 12px; color: var(--fgm); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 dialog .button:not(.primary) { background: color-mix(in oklab, var(--fg) 10%, var(--chrome)); }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -141,15 +157,16 @@ td + td, th + th { text-align: right; }
 
 @media (max-width: 1100px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .w4 { grid-column: span 2; } .w3 { grid-column: span 1; }
+  .w3, .w4 { grid-column: span 2; }
 }
 @media (max-width: 640px) {
   .top, main { padding-inline: 14px; }
   .grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; gap: 14px; padding-bottom: 56px; }
-  .w2, .w3, .w4 { grid-column: auto; } .h2 { grid-row: auto; }
-  .tile { min-height: 224px; } .h2 { min-height: 460px; }
+  .w2, .w3, .w4 { grid-column: auto; }
+  .tile { min-height: 224px; }
   .big { font-size: 56px; }
   .ends { position: static; margin-top: 14px; }
-  .rows span { white-space: normal; }
+  .split { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .shelf .plot { display: none; }
   .bars { gap: 10px; } .bar { width: 26px; }
 }

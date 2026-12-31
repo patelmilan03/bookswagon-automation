@@ -31,7 +31,7 @@ window.Motion = (() => {
         onComplete: () => { path.style.strokeDasharray = path.style.strokeDashoffset = ""; },
       });
     });
-    const ticks = all(".gauge line.on", root), bars = all(".bar i", root), rows = all(".rows li", root);
+    const ticks = all(".gauge line.on", root), bars = all(".bar i", root), rows = all(".books li", root);
     if (ticks.length) animate(ticks, { opacity: [0.24, 1], duration: 300, delay: stagger(16, { start: delay }) });
     if (bars.length) animate(bars, { scaleY: [0, 1], duration: 900, ease: "outBack(1.3)", delay: stagger(60, { start: delay }) });
     if (rows.length) animate(rows, { x: [-12, 0], opacity: [0, 1], duration: 600, ease: "out(4)", delay: stagger(50, { start: delay }) });

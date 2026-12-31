@@ -11,10 +11,11 @@ const MOVES = {
   paused: [["tracking", "Resume tracking"], ["bought", "Mark as bought"]],
   bought: [["tracking", "Track again"]],
 };
+const LABELS = { tracking: "Tracking", paused: "Paused", bought: "Bought" };
 const DONE = { tracking: "Now tracking", paused: "Paused", bought: "Marked as bought:" };
 
 const $ = (id) => document.getElementById(id);
-const state = { books: [], history: {}, token: readToken(), renaming: null, gauge: null, run: null, busy: false };
+const state = { books: [], history: {}, token: readToken(), renaming: null, gauge: null, focus: null, run: null, busy: false };
 
 /* ---------- Helpers ---------- */
 
@@ -149,78 +150,114 @@ function niceTicks(min, max) {
   }
 }
 
-// A step line: a price holds until the next recorded change. Drawn at the
-// tile's real pixel size, and again whenever that size changes.
-function chart(points, name, mini = false) {
-  const times = points.map((p) => Date.parse(p.date));
-  const prices = points.map((p) => p.price);
-  const [t0, t1] = [times[0], times.at(-1)];
-  const ticks = mini ? [Math.min(...prices), Math.max(...prices)] : niceTicks(Math.min(...prices), Math.max(...prices));
-  const [y0, y1] = [ticks[0], ticks.at(-1)];
-  const summary = `Price history for ${name}: ${rupees(prices[0])} on ${day(points[0].date)} to ${rupees(prices.at(-1))} on ${day(points.at(-1).date)}.`;
-  const root = svg("svg", { role: "img", "aria-label": mini ? summary : `${summary} Use the arrow keys to read each change.` });
+// Charts are drawn at their real pixel size, and again whenever it changes.
+function plotBox(label, draw) {
+  const root = svg("svg", { role: "img", "aria-label": label });
   const plot = el("div", { className: "plot" }, root);
-  let redraw = () => {};
-
-  const draw = (W, H) => {
+  plot.draw = () => {
+    const W = plot.clientWidth, H = plot.clientHeight;
     if (!W || !H) return;
-    const L = mini ? 3 : 46, R = mini ? 6 : 12, T = mini ? 5 : 14, B = mini ? 5 : 24;
-    const x = (t) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
-    const y = (v) => H - B - ((v - y0) / (y1 - y0 || 1)) * (H - T - B);
     root.setAttribute("viewBox", `0 0 ${W} ${H}`);
     root.replaceChildren();
-    if (!mini) {
-      for (const t of ticks) {
-        root.append(svg("line", { class: "rule", x1: L, x2: W - R, y1: y(t), y2: y(t) }));
-        root.append(svg("text", { x: 0, y: y(t) + 4 }, t.toLocaleString("en-IN")));
-      }
-      root.append(svg("text", { x: L, y: H - 4 }, day(points[0].date, false)));
-      root.append(svg("text", { x: W - R, y: H - 4, "text-anchor": "end" }, day(points.at(-1).date, false)));
+    draw(root, W, H);
+  };
+  return plot;
+}
+
+// A step line: a price holds until the next recorded change.
+function stepPath(points, x, y, end) {
+  let d = `M${x(Date.parse(points[0].date))} ${y(points[0].price)}`;
+  for (const p of points.slice(1)) d += `H${x(Date.parse(p.date))}V${y(p.price)}`;
+  return end == null ? d : `${d}H${x(end)}`;
+}
+
+const describe = (book, points) =>
+  `Price history for ${book.name}: ${rupees(points[0].price)} on ${day(points[0].date)} to ${rupees(points.at(-1).price)} on ${day(points.at(-1).date)}.`;
+
+function spark(book) {
+  const points = historyOf(book), prices = points.map((p) => p.price);
+  const t0 = Date.parse(points[0].date), t1 = Date.parse(points.at(-1).date);
+  const lo = Math.min(...prices), hi = Math.max(...prices);
+  return plotBox(describe(book, points), (root, W, H) => {
+    const x = (t) => 3 + ((t - t0) / (t1 - t0 || 1)) * (W - 9);
+    const y = (v) => H - 5 - ((v - lo) / (hi - lo || 1)) * (H - 10);
+    root.append(svg("path", { class: "series", d: stepPath(points, x, y) }),
+      svg("circle", { class: "dot", r: 4, cx: x(t1), cy: y(prices.at(-1)) }));
+  });
+}
+
+// Every top book on one set of axes. The focused book is drawn strongest and
+// is the one the pointer and arrow keys read.
+function topChart(books) {
+  const lines = books.filter((b) => historyOf(b).length).map((book) => ({ book, points: historyOf(book) }));
+  if (!lines.length) return null;
+  const all = lines.flatMap((l) => l.points);
+  const checked = state.run?.conclusion === "success" ? Date.parse(state.run.run_started_at) : 0;
+  // A tracked price still held at the last successful check. Others stop at their last change.
+  const endOf = ({ book, points }) =>
+    Math.max(Date.parse(points.at(-1).date), statusOf(book) === "tracking" ? checked : 0);
+  const t0 = Math.min(...all.map((p) => Date.parse(p.date))), t1 = Math.max(...lines.map(endOf));
+  const ticks = niceTicks(Math.min(...all.map((p) => p.price)), Math.max(...all.map((p) => p.price)));
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const tip = el("div", { className: "tip", hidden: true });
+  let line = lines[0], index = 0, nearest = () => index, mark = () => {};
+
+  const plot = plotBox("", (root, W, H) => {
+    const L = 46, R = 12, T = 14, B = 24;
+    const x = (t) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
+    const y = (v) => H - B - ((v - ticks[0]) / (ticks.at(-1) - ticks[0] || 1)) * (H - T - B);
+    for (const t of ticks) {
+      root.append(svg("line", { class: "rule", x1: L, x2: W - R, y1: y(t), y2: y(t) }),
+        svg("text", { x: 0, y: y(t) + 4 }, t.toLocaleString("en-IN")));
     }
-    let path = `M${x(times[0])} ${y(prices[0])}`;
-    for (let i = 1; i < points.length; i++) path += `H${x(times[i])}V${y(prices[i])}`;
-    root.append(svg("path", { class: "series", d: path }));
-    if (mini) {
-      root.append(svg("circle", { class: "dot", r: 4, cx: x(t1), cy: y(prices.at(-1)) }));
-      return;
+    root.append(svg("text", { x: L, y: H - 4 }, day(iso(t0), false)),
+      svg("text", { x: W - R, y: H - 4, "text-anchor": "end" }, day(iso(t1), false)));
+    // Focused line last, so it sits on top.
+    for (const l of [...lines.filter((o) => o !== line), line]) {
+      const cx = x(endOf(l)), cy = y(l.points.at(-1).price), faint = l === line ? "" : " faint";
+      root.append(svg("path", { class: `series${faint}`, d: stepPath(l.points, x, y, endOf(l)) }),
+        svg("circle", { class: `dot${faint}`, r: l === line ? 5.5 : 4, cx, cy }));
     }
     const cross = svg("line", { class: "cross", y1: T, y2: H - B });
     const halo = svg("circle", { class: "halo", r: 11 }), dot = svg("circle", { class: "dot", r: 5.5 });
-    root.append(cross, halo, dot);
-    redraw = (i, active) => {
-      const cx = x(times[i]), cy = y(prices[i]);
+    const cursor = svg("g", {});
+    cursor.append(cross, halo, dot);
+    root.append(cursor);
+    mark = () => {
+      cursor.setAttribute("visibility", tip.hidden ? "hidden" : "visible");
+      const p = line.points[index], cx = x(Date.parse(p.date)), cy = y(p.price);
       for (const c of [halo, dot]) { c.setAttribute("cx", cx); c.setAttribute("cy", cy); }
       cross.setAttribute("x1", cx);
       cross.setAttribute("x2", cx);
-      cross.setAttribute("visibility", active ? "visible" : "hidden");
-      tip.hidden = !active;
-      tip.replaceChildren(el("strong", { textContent: rupees(prices[i]) }), ` from ${day(points[i].date)}`);
+      tip.replaceChildren(el("strong", { textContent: rupees(p.price) }), ` from ${day(p.date)}`);
       tip.style.left = `${Math.min(W - 90, Math.max(90, cx))}px`;
     };
-    nearest = (px) => times.reduce((best, t, i) => (Math.abs(x(t) - px) < Math.abs(x(times[best]) - px) ? i : best), 0);
-    show(current, !tip.hidden);
+    nearest = (px) => line.points.reduce((best, p, i) =>
+      (Math.abs(x(Date.parse(p.date)) - px) < Math.abs(x(Date.parse(line.points[best].date)) - px) ? i : best), 0);
+    mark();
+  });
+  const root = plot.firstChild;
+  plot.append(tip);
+  root.setAttribute("tabindex", "0");
+  const show = (i, active) => { index = i; tip.hidden = !active; mark(); };
+  const rest = () => show(line.points.length - 1, false);
+  plot.focusOn = (book) => {
+    line = lines.find((l) => l.book.url === book.url) || lines[0];
+    index = line.points.length - 1;
+    tip.hidden = true;
+    root.setAttribute("aria-label", `${describe(line.book, line.points)} Use the arrow keys to read each change.`);
+    plot.draw();
   };
-
-  let current = points.length - 1, nearest = () => current;
-  const tip = el("div", { className: "tip", hidden: true });
-  const show = (i, active) => { current = i; redraw(i, active); };
-  if (!mini) {
-    plot.append(tip);
-    root.setAttribute("tabindex", "0");
-    const rest = () => show(points.length - 1, false);
-    root.addEventListener("pointermove", (e) => show(nearest(e.clientX - plot.getBoundingClientRect().left), true));
-    root.addEventListener("pointerleave", rest);
-    root.addEventListener("focus", () => { if (root.matches(":focus-visible")) show(current, true); });
-    root.addEventListener("blur", rest);
-    root.addEventListener("keydown", (e) => {
-      const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-      if (!move) return;
-      e.preventDefault();
-      show(Math.min(points.length - 1, Math.max(0, current + move)), true);
-    });
-  }
-  plot.draw = () => draw(plot.clientWidth, plot.clientHeight);
-  resizes.observe(plot);
+  root.addEventListener("pointermove", (e) => show(nearest(e.clientX - plot.getBoundingClientRect().left), true));
+  root.addEventListener("pointerleave", rest);
+  root.addEventListener("focus", () => { if (root.matches(":focus-visible")) show(index, true); });
+  root.addEventListener("blur", rest);
+  root.addEventListener("keydown", (e) => {
+    const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    show(Math.min(line.points.length - 1, Math.max(0, index + move)), true);
+  });
   return plot;
 }
 const resizes = new ResizeObserver((entries) => entries.forEach((e) => e.target.draw()));
@@ -283,6 +320,32 @@ function showPrices(book, points) {
   openDialog("prices");
 }
 
+// Books marked "pinned" in books.json, or every tracked book when none are.
+function topBooks() {
+  const pinned = state.books.filter((b) => b.pinned);
+  return pinned.length ? pinned : state.books.filter((b) => statusOf(b) === "tracking");
+}
+
+function pinOnly(urls) {
+  return (books) => {
+    for (const b of books) {
+      if (urls.includes(b.url)) b.pinned = true;
+      else delete b.pinned;
+    }
+    return books;
+  };
+}
+
+function chooseTop() {
+  if (!state.token) return openDialog("connect");
+  const top = topBooks();
+  $("top-list").replaceChildren(...state.books.map((b) => {
+    const box = el("input", { type: "checkbox", name: "book", value: b.url, checked: top.includes(b) });
+    return el("label", { className: "pick" }, box, el("span", {}, b.name, text("small", "", LABELS[statusOf(b)])));
+  }));
+  openDialog("top");
+}
+
 function bookMenu(book, points) {
   const items = [], link = cleanUrl(book.url);
   if (link) items.push({ label: "Open on Bookswagon", href: link });
@@ -290,7 +353,15 @@ function bookMenu(book, points) {
   if (!state.token) return [...items, { label: "Connect to edit", action: () => openDialog("connect") }];
   for (const [next, label] of MOVES[statusOf(book)] || []) {
     items.push({ label, edits: true, action: () => save(
-      updateBook(book.url, { status: next }), `books: ${book.name} is now ${next}`, `${DONE[next]} ${book.name}.`) });
+      // A bought book leaves the top. JSON.stringify drops undefined.
+      updateBook(book.url, next === "bought" ? { status: next, pinned: undefined } : { status: next }), `books: ${book.name} is now ${next}`, `${DONE[next]} ${book.name}.`) });
+  }
+  const top = topBooks().map((b) => b.url), isTop = top.includes(book.url);
+  if (!isTop || top.length > 1) {
+    items.push({ label: isTop ? "Remove from top" : "Show at top", edits: true, action: () => save(
+      pinOnly(isTop ? top.filter((u) => u !== book.url) : [...top, book.url]),
+      `books: ${isTop ? "remove" : "show"} ${book.name} ${isTop ? "from" : "at"} top`,
+      isTop ? `Removed ${book.name} from the top.` : `${book.name} is now at the top.`) });
   }
   items.push({ label: "Rename", edits: true, action: () => {
     state.renaming = book.url;
@@ -323,34 +394,87 @@ function tile(className, ...children) {
   return el("article", { className: `tile ${className}` }, ...children);
 }
 
-function bookTile(book, size) {
-  const status = statusOf(book), points = historyOf(book), price = state.history[book.url]?.price;
-  const link = cleanUrl(book.url); // keeps a hand-edited books.json from producing an unsafe link
-  const small = size === "small";
-  const name = el("h2", { className: "title" }, link
-    ? el("a", { href: link, target: "_blank", rel: "noopener noreferrer", textContent: book.name }) : book.name);
-  const label = { tracking: "Tracking", paused: "Paused", bought: "Bought" }[status];
-  const facts = [];
-  if (price == null) facts.push(status === "tracking" ? "No price yet. It will appear after the next check." : "No price was recorded.");
-  else if (points.length > 1) {
-    const low = lowest(points);
-    facts.push(small ? `Lowest ${rupees(low.price)}. Last change ${day(points.at(-1).date, false)}.` : `Lowest ${rupees(low.price)} on ${day(low.date)}. Last change ${day(points.at(-1).date)}.`);
-  } else if (points.length) facts.push(`First recorded ${day(points[0].date)}. No changes yet.`);
+function cover(book) {
+  const isbn = isbnOf(book.url);
+  const img = el("img", { className: "cover", alt: "", src: `https://www.bookswagon.com/api/cover/${isbn.slice(-3)}/${isbn}.jpg` });
+  img.addEventListener("error", () => img.removeAttribute("src"), { once: true });
+  return img;
+}
 
-  const info = el("div", {}, name, text("p", "sub", label),
-    price == null ? null : big(price, { before: "₹" }), ...facts.map((f) => text("p", "sub", f)));
-  const lead = el("div", { className: "lead" });
-  if (!small) {
-    const isbn = isbnOf(book.url);
-    const cover = el("img", { className: "cover", alt: "", src: `https://www.bookswagon.com/api/cover/${isbn.slice(-3)}/${isbn}.jpg` });
-    cover.addEventListener("error", () => cover.remove(), { once: true });
-    lead.append(cover);
-  }
-  lead.append(info);
-  const node = tile(`book ${size}`, el("div", { className: "head" }, lead,
-    menuButton("more", `Options for ${book.name}`, () => bookMenu(book, points), "•••")));
-  if (points.length > 1 && size !== "w2") node.append(chart(points, book.name, small));
-  return node;
+const priceOf = (book) => state.history[book.url]?.price;
+const optionsFor = (book) => menuButton("more", `Options for ${book.name}`, () => bookMenu(book, historyOf(book)), "•••");
+
+// (latest - lowest) / lowest
+function versusLowest(book) {
+  const points = historyOf(book);
+  if (priceOf(book) == null || !points.length) return statusOf(book) === "tracking" ? "No price yet" : "No price recorded";
+  if (points.length === 1) return `First price, ${day(points[0].date)}`;
+  const low = lowest(points).price, up = Math.round(((points.at(-1).price - low) / low) * 100);
+  return up ? `${up.toLocaleString("en-IN")}% above lowest, ${rupees(low)}` : "At its lowest";
+}
+
+// The chosen books as one element: pick a row to bring its price and line forward.
+function topTile(books) {
+  const chosen = state.books.some((b) => b.pinned);
+  const head = el("div", { className: "head" },
+    el("div", {}, text("h2", "title", "Top books"), text("p", "sub", chosen ? "Chosen by you" : "All tracked books")),
+    state.books.length ? el("button", { type: "button", className: "chip", textContent: "Choose books", onclick: chooseTop, disabled: state.busy }) : null);
+  if (!books.length) return tile("w4 top-tile", head, text("p", "sub", "No books are being tracked. Add one, or choose books to show here."));
+
+  const hero = el("div", { className: "hero" }), plot = topChart(books);
+  const rows = books.map((book) => {
+    const pick = el("button", { type: "button", className: "pickrow" }, cover(book),
+      el("span", { className: "name" }, book.name,
+        text("small", "", statusOf(book) === "tracking" ? versusLowest(book) : `${LABELS[statusOf(book)]}. ${versusLowest(book)}`)),
+      priceOf(book) == null ? null : text("b", "", rupees(priceOf(book))));
+    pick.addEventListener("click", () => focus(book, true));
+    return { book, pick };
+  });
+  const focus = (book, byUser) => {
+    state.focus = book.url;
+    rows.forEach((r) => r.pick.setAttribute("aria-pressed", r.book === book));
+    const points = historyOf(book), price = priceOf(book);
+    hero.replaceChildren(text("h3", "title", book.name),
+      price == null ? text("p", "sub", "No price yet. It will appear after the next check.") : big(price, { before: "₹" }),
+      points.length > 1 ? text("p", "sub", `Lowest ${rupees(lowest(points).price)} on ${day(lowest(points).date)}. Last change ${day(points.at(-1).date)}.`)
+        : points.length ? text("p", "sub", `First recorded ${day(points[0].date)}. No changes yet.`) : "");
+    plot?.focusOn(book);
+    if (byUser) {
+      Motion.charts(hero);
+      showGauge(book);
+    }
+  };
+  focus(books.find((b) => b.url === state.focus) || books[0], false);
+  return tile("w4 top-tile", head, el("div", { className: "split" },
+    el("ul", { className: "books" }, ...rows.map((r) => el("li", {}, r.pick, optionsFor(r.book)))),
+    el("div", { className: "stage" }, hero, plot)));
+}
+
+// One tile per shelf: paused, bought, and tracked books that are not at the top.
+function shelfTile(title, books, note, empty) {
+  return tile("shelf", el("div", { className: "head" },
+    el("div", {}, text("h2", "title", title), text("p", "sub", books.length ? note : empty)),
+    el("div", { className: "count", textContent: books.length })),
+  books.length ? el("ul", { className: "books" }, ...books.map((book) => el("li", {}, cover(book),
+    el("span", { className: "name" }, book.name, text("small", "", versusLowest(book))),
+    historyOf(book).length > 1 ? spark(book) : null,
+    priceOf(book) == null ? null : text("b", "", rupees(priceOf(book))),
+    optionsFor(book)))) : null);
+}
+
+const movedBooks = () => state.books.filter((b) => new Set(historyOf(b).map((p) => p.price)).size > 1);
+
+// Points the gauge at a book, if that book's price has ever moved.
+function showGauge(book) {
+  const old = document.querySelector(".gauge-tile"), books = movedBooks();
+  if (!old || !books.includes(book)) return;
+  state.gauge = book.url;
+  const next = gaugeTile(books);
+  next.dataset.slot = old.dataset.slot;
+  next.className = old.className;
+  old.replaceWith(next);
+  Motion.hover(next);
+  Motion.charts(next);
 }
 
 // Where today's price sits between the lowest and highest recorded price.
@@ -367,33 +491,16 @@ function gaugeTile(books) {
   }
   const choose = books.length > 1 ? menuButton("chip", `Price position for ${book.name}. Choose another book`,
     () => books.map((b) => ({ label: b.name, pressed: b === book, action: () => {
-      state.gauge = b.url;
-      const next = gaugeTile(books);
-      const old = document.querySelector(".gauge-tile");
-      next.dataset.slot = old.dataset.slot;
-      old.replaceWith(next);
-      Motion.hover(next);
-      Motion.charts(next);
-      next.querySelector(".chip").focus({ preventScroll: true });
+      showGauge(b);
+      document.querySelector(".gauge-tile .chip").focus({ preventScroll: true });
     } })), el("span", { textContent: book.name }), "⌄") : null;
   const verdict = share === 0 ? "at its lowest" : share === 100 ? "at its highest" : "from lowest to highest";
-  return tile("w2 gauge-tile", el("div", { className: "head" },
+  return tile("gauge-tile", el("div", { className: "head" },
     el("div", {}, text("h2", "title", "Price position"), choose ? null : text("p", "sub", book.name)), choose),
   el("div", { className: "gauge" }, dial, el("div", {}, big(share, { after: "%" }), text("p", "sub", verdict))),
   el("div", { className: "ends" },
     el("span", {}, el("b", { textContent: rupees(low.price) }), day(low.date)),
     el("span", {}, el("b", { textContent: rupees(high.price) }), day(high.date))));
-}
-
-// (current - lowest) / lowest, for every book whose price has moved.
-function listTile(books) {
-  const rows = books.map((b) => {
-    const points = historyOf(b), low = lowest(points).price;
-    return { name: b.name, up: Math.round(((points.at(-1).price - low) / low) * 100) };
-  }).sort((a, b) => a.up - b.up);
-  return tile("w2", text("h2", "title", "Above lowest price"), text("p", "sub", "Last recorded price compared with the lowest"),
-    el("ul", { className: "rows" }, ...rows.map((r) => el("li", {},
-      el("span", { textContent: r.name, title: r.name }), el("b", { textContent: r.up ? `+${r.up.toLocaleString("en-IN")}%` : "At lowest" })))));
 }
 
 // Most recent change among tracked books: (new - old) / old.
@@ -438,12 +545,12 @@ function monthTile(books) {
       new Date(`${m.key}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" }));
   }));
   const total = shown.reduce((sum, m) => sum + m.count, 0);
-  return tile("w2", el("div", { className: "month" },
+  return tile("", el("div", { className: "month" },
     el("div", {}, text("h2", "title", "Price changes"), text("p", "sub", "Recorded across all books"), big(total)), bars));
 }
 
-function addTile(span) {
-  const node = el("button", { type: "button", className: `tile cta w${span}`, disabled: state.busy },
+function addTile() {
+  const node = el("button", { type: "button", className: "tile cta", disabled: state.busy },
     text("span", "title", "Track another"), text("span", "huge", "+ Add book"));
   node.addEventListener("click", () => openDialog(state.token ? "add" : "connect"));
   return node;
@@ -451,37 +558,34 @@ function addTile(span) {
 
 /* ---------- Page ---------- */
 
-const SLOTS = ["a", "c", "b", "n", "d", "k", "e", "f"];
-
 function render() {
   $("access").textContent = state.token ? "Disconnect" : "Connect to edit";
   const by = (status) => state.books.filter((b) => statusOf(b) === status);
-  const tracked = by("tracking"), settled = [...by("paused"), ...by("bought")];
-  const changed = [...tracked, ...settled].filter((b) => new Set(historyOf(b).map((p) => p.price)).size > 1);
+  const top = topBooks(), moved = movedBooks();
+  const others = by("tracking").filter((b) => !top.includes(b));
+  if (!state.gauge) state.gauge = top.find((b) => moved.includes(b))?.url;
 
-  // Up to two tracked books with a history get a large tile with a chart.
-  const large = tracked.filter((b) => historyOf(b).length > 1).slice(0, 2);
+  // Each row fills four columns. Its first or last tile takes the spare width.
+  const row = (spare, ...cells) => {
+    const kept = cells.filter(([node]) => node);
+    const used = kept.reduce((sum, [, , span]) => sum + span, 0);
+    return kept.map(([node, slot, span], i) => {
+      const wide = i === (spare === "first" ? 0 : kept.length - 1) ? span + 4 - used : span;
+      node.classList.add(`w${wide}`);
+      node.dataset.slot = slot;
+      return node;
+    });
+  };
   const tiles = [
-    ...large.map((b) => bookTile(b, "w2 h2")),
-    changed.length ? gaugeTile(changed) : null,
-    ...tracked.filter((b) => !large.includes(b)).map((b) => bookTile(b, "w2")),
-    changed.length ? listTile(changed) : null,
-    state.run ? checkTile(state.run) : null,
-    latestTile(tracked),
-    monthTile(state.books),
-    ...settled.map((b) => bookTile(b, "small")),
-  ].filter(Boolean);
-
-  // Eight colours in a fixed order keep neighbouring tiles different.
-  tiles.forEach((t, i) => { t.dataset.slot = SLOTS[i % SLOTS.length]; });
-  const cells = tiles.reduce((sum, t) => sum + (t.matches(".h2") ? 4 : t.matches(".w2") ? 2 : 1), 0);
-  const add = addTile(4 - (cells % 4));
-  const near = tiles.slice(-5).map((t) => t.dataset.slot);
-  add.dataset.slot = ["k", "f", "n"].find((s) => !near.includes(s)) || "k";
-  tiles.push(add);
+    ...row("first", [topTile(top), "a", 4]),
+    ...row("first", [moved.length ? gaugeTile(moved) : null, "c", 2], [state.run && checkTile(state.run), "d", 1], [latestTile(by("tracking")), "k", 1]),
+    ...row("first", [others.length ? shelfTile("Also tracking", others, "Checked twice a day") : null, "n", 4]),
+    ...row("first", [shelfTile("Paused", by("paused"), "Not being checked. Prices are the last recorded.", "No paused books."), "e", 2],
+      [shelfTile("Bought", by("bought"), "Prices are the last recorded, not what you paid.", "No bought books yet."), "b", 2]),
+    ...row("last", [monthTile(state.books), "n", 2], [addTile(), "k", 2]),
+  ];
 
   resizes.disconnect();
-  document.querySelectorAll(".plot").forEach((p) => p.remove());
   $("grid").replaceChildren(...tiles);
   document.querySelectorAll(".plot").forEach((p) => { p.draw(); resizes.observe(p); });
   tiles.forEach(Motion.hover);
@@ -550,6 +654,12 @@ $("add-form").addEventListener("submit", async (e) => {
     return [...books, { name, url, status: "tracking" }];
   }, `books: add ${name}`, `Added ${name}.`);
   if (saved) form.reset();
+});
+
+$("top-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const urls = [...e.target.querySelectorAll("input:checked")].map((i) => i.value);
+  saveFrom("top", pinOnly(urls), "books: choose top books", urls.length ? "Top books saved." : "Showing all tracked books at the top.");
 });
 
 $("rename-form").addEventListener("submit", (e) => {
