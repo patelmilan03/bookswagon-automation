@@ -79,9 +79,10 @@ h1 { font-size: 40px; line-height: 1; font-weight: 500; letter-spacing: -.04em; 
 .split { flex: 1; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px; margin-top: 18px; }
 .split .books { display: grid; gap: 8px; align-content: start; }
 .split .books li { gap: 8px; }
-.pickrow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 9px 16px 9px 10px; border: 0; border-radius: 20px; background: var(--track); color: var(--ink); text-align: left; }
-.pickrow:hover { background: color-mix(in oklab, var(--ink) 22%, var(--fill)); }
-.pickrow[aria-pressed=true] { background: var(--ink); color: var(--fill); }
+.pickrow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 9px 16px 9px 10px; border: 2px solid var(--line); border-radius: 20px; background: transparent; color: var(--ink); text-align: left; }
+/* A row and its line share one colour. The chosen row is filled and its line is thicker. */
+.pickrow:hover { background: color-mix(in oklab, var(--line) 12%, var(--fill)); }
+.pickrow[aria-pressed=true] { background: color-mix(in oklab, var(--line) 32%, var(--fill)); }
 .pickrow small { color: inherit; }
 .stage { display: flex; flex-direction: column; min-width: 0; }
 .hero .title { font-size: 16px; letter-spacing: 0; text-transform: none; }
@@ -93,14 +94,13 @@ h1 { font-size: 40px; line-height: 1; font-weight: 500; letter-spacing: -.04em; 
 .shelf .books li:first-child { border-top: 0; }
 .shelf .plot { flex: none; width: 96px; height: 36px; }
 .shelf .plot .series { stroke-width: 2.5; }
-.faint { opacity: .38; }
-.plot .series.faint { stroke-width: 2.5; }
+.plot .series.faint { stroke-width: 2; }
 .plot { position: relative; }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: pan-y; }
 .plot .rule { stroke: var(--hair); stroke-width: 1; }
-.plot .series { fill: none; stroke: var(--chart); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
-.plot .halo { fill: var(--chart); opacity: .22; }
-.plot .dot { fill: var(--chart); }
+.plot .series { fill: none; stroke: var(--line, var(--chart)); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.plot .halo { fill: var(--line, var(--chart)); opacity: .22; }
+.plot .dot { fill: var(--line, var(--chart)); }
 .plot .cross { stroke: var(--muted); stroke-width: 1; }
 .plot text { fill: var(--muted); font-size: 12px; }
 .tip { position: absolute; top: 0; padding: 6px 12px; border-radius: 999px; background: var(--ink); color: var(--fill); font-size: 13px; white-space: nowrap; pointer-events: none; transform: translate(-50%, -60%); }

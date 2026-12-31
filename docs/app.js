@@ -186,7 +186,23 @@ function spark(book) {
   });
 }
 
-// Every top book on one set of axes. The focused book is drawn strongest and
+// Line colours for the dark tile. Lines can cross in any combination, so these
+// were picked for every pair to stay distinct, including for colour-blind
+// viewers (OKLab difference of 10 or more). Check all pairs before changing one.
+const LINES = ["#ff7a6b", "#fff07a", "#bcb5fd", "#386ff1", "#bf3aa7", "#96752a", "#51f8f3", "#50b8a5"];
+
+// Based on a book's place in the list, so pausing one never recolours the rest.
+function lineColour(book) {
+  const place = state.books.filter((b) => statusOf(b) !== "bought" || b === book).indexOf(book);
+  return LINES[place % LINES.length];
+}
+
+function paint(node, book) {
+  node.style.setProperty("--line", lineColour(book));
+  return node;
+}
+
+// Every active book on one set of axes. The focused book is drawn strongest and
 // is the one the pointer and arrow keys read.
 function topChart(books) {
   const lines = books.filter((b) => historyOf(b).length).map((book) => ({ book, points: historyOf(book) }));
@@ -215,14 +231,15 @@ function topChart(books) {
     // Focused line last, so it sits on top.
     for (const l of [...lines.filter((o) => o !== line), line]) {
       const cx = x(endOf(l)), cy = y(l.points.at(-1).price), faint = l === line ? "" : " faint";
-      root.append(svg("path", { class: `series${faint}`, d: stepPath(l.points, x, y, endOf(l)) }),
-        svg("circle", { class: `dot${faint}`, r: l === line ? 5.5 : 4, cx, cy }));
+      root.append(paint(svg("path", { class: `series${faint}`, d: stepPath(l.points, x, y, endOf(l)) }), l.book),
+        paint(svg("circle", { class: `dot${faint}`, r: l === line ? 6 : 4.5, cx, cy }), l.book));
     }
     const cross = svg("line", { class: "cross", y1: T, y2: H - B });
     const halo = svg("circle", { class: "halo", r: 11 }), dot = svg("circle", { class: "dot", r: 5.5 });
     const cursor = svg("g", {});
     cursor.append(cross, halo, dot);
     root.append(cursor);
+    paint(cursor, line.book);
     mark = () => {
       cursor.setAttribute("visibility", tip.hidden ? "hidden" : "visible");
       const p = line.points[index], cx = x(Date.parse(p.date)), cy = y(p.price);
@@ -400,10 +417,10 @@ function topTile(books) {
 
   const hero = el("div", { className: "hero" }), plot = topChart(books);
   const rows = books.map((book) => {
-    const pick = el("button", { type: "button", className: "pickrow" }, cover(book),
+    const pick = paint(el("button", { type: "button", className: "pickrow" }, cover(book),
       el("span", { className: "name" }, book.name,
         text("small", "", versusLowest(book))),
-      priceOf(book) == null ? null : text("b", "", rupees(priceOf(book))));
+      priceOf(book) == null ? null : text("b", "", rupees(priceOf(book)))), book);
     pick.addEventListener("click", () => focus(book, true));
     return { book, pick };
   });
@@ -560,8 +577,8 @@ function render() {
     });
   };
   const tiles = [
-    ...row("first", [topTile(active), "a", 4]),
-    ...row("last", [moved.length ? gaugeTile(moved) : null, "c", 2], [latestTile(active), "k", 2]),
+    ...row("first", [topTile(active), "k", 4]),
+    ...row("last", [moved.length ? gaugeTile(moved) : null, "c", 2], [latestTile(active), "a", 2]),
     ...row("first", [shelfTile("Paused", by("paused"), "Not being checked. Prices are the last recorded.", "No paused books."), "e", 2],
       [shelfTile("Bought", by("bought"), "Prices are the last recorded, not what you paid.", "No bought books yet."), "b", 2]),
     ...row("last", [monthTile(state.books), "n", 2], [state.run && checkTile(state.run), "d", 1], [addTile(), "k", 1]),
