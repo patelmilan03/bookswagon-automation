@@ -3,34 +3,67 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https://www.bookswagon.com data:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://api.fontshare.com; font-src https://cdn.fontshare.com; img-src https://www.bookswagon.com data:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Book prices</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23ffd53d'/%3E%3Cpath d='M5 4h6M5 6.5h6M5 4c5 0 5 5 0 5l4 4' stroke='%23182a4d' stroke-width='1.4' fill='none'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='5' fill='%23ff7a6b'/%3E%3Cpath d='M5 4h6M5 6.5h6M5 4c5 0 5 5 0 5l4 4' stroke='%23141414' stroke-width='1.4' fill='none'/%3E%3C/svg%3E">
+<script src="palette.js"></script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap">
 </head>
 <body>
 <header class="top">
-  <div>
-    <h1>Book prices</h1>
-    <p id="run" class="run"></p>
+  <h1>Book prices</h1>
+  <div class="tools">
+    <div id="swatches" class="swatches" role="group" aria-label="Colour palette"></div>
+    <button id="mode" class="round" type="button"></button>
+    <button id="access" class="button" type="button">Connect to edit</button>
   </div>
-  <button id="access" class="button" type="button">Connect to edit</button>
 </header>
 
 <main>
-  <form id="add" class="add" hidden>
-    <label class="grow">Bookswagon link
+  <p id="message" class="message" role="status" hidden></p>
+  <div id="grid" class="grid"><p class="empty">Loading books…</p></div>
+</main>
+
+<div id="menu" class="menu" popover></div>
+
+<dialog id="add" aria-labelledby="add-title">
+  <form id="add-form">
+    <h2 id="add-title">Add a book</h2>
+    <label>Bookswagon link
       <input name="url" type="url" required placeholder="https://www.bookswagon.com/book/…" autocomplete="off">
     </label>
     <label>Name (optional)
       <input name="name" type="text" maxlength="120" autocomplete="off">
     </label>
-    <button class="button primary">Add book</button>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button class="button primary">Add book</button>
+      <button class="button" type="button" data-close>Cancel</button>
+    </div>
   </form>
-  <p id="message" class="message" role="status" hidden></p>
-  <div id="shelves" aria-live="off"><p class="empty">Loading books…</p></div>
-</main>
+</dialog>
+
+<dialog id="rename" aria-labelledby="rename-title">
+  <form id="rename-form">
+    <h2 id="rename-title">Rename book</h2>
+    <label>Name
+      <input name="name" type="text" required maxlength="120" autocomplete="off">
+    </label>
+    <p class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button class="button primary">Save name</button>
+      <button class="button" type="button" data-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="prices" aria-labelledby="prices-title">
+  <h2 id="prices-title"></h2>
+  <div id="prices-table"></div>
+  <div class="actions"><button class="button" type="button" data-close>Close</button></div>
+</dialog>
 
 <dialog id="connect" aria-labelledby="connect-title">
   <form id="connect-form">
@@ -46,13 +79,15 @@
       <input name="token" type="password" required autocomplete="off" spellcheck="false">
     </label>
     <p class="note">The token is stored only in this browser. Use a device you trust.</p>
-    <p id="connect-error" class="message error" role="alert" hidden></p>
+    <p class="error" role="alert" hidden></p>
     <div class="actions">
       <button class="button primary">Connect</button>
-      <button class="button" type="button" id="connect-cancel">Cancel</button>
+      <button class="button" type="button" data-close>Cancel</button>
     </div>
   </form>
 </dialog>
+<script src="vendor/anime-4.5.0.umd.min.js"></script>
+<script src="motion.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
