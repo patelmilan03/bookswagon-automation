@@ -23,7 +23,7 @@ class PriceNotFound(Exception):
 
 
 class QuotaExceeded(Exception):
-    """Every ScraperAPI key was refused (HTTP 401/403). Retrying will not help."""
+    """ScraperAPI refused the request (HTTP 403). Retrying will not help."""
 
 
 def parse_price(html, url):
@@ -72,29 +72,15 @@ def fetch_direct(url):
     return resp.text
 
 
-def scraperapi_keys():
-    """Configured (name, key) pairs, in the order they should be used."""
-    names = ("SCRAPER_API_KEY", "SCRAPER_API_KEY_2")
-    return [(name, os.environ[name]) for name in names if os.environ.get(name)]
-
-
 def fetch_via_scraperapi(url):
-    """Fetch through ScraperAPI, moving to the next key when one is refused.
-
-    401 means the key is invalid and 403 that its credits are probably used up.
-    Other errors are not about the key, so they are raised for a normal retry.
-    """
-    for name, key in scraperapi_keys():
-        # Timeout is generous because ScraperAPI's own anti-bot bypass can take
-        # well over 30s.
-        payload = {"api_key": key, "url": url}
-        resp = requests.get("https://api.scraperapi.com", params=payload, timeout=70)
-        if resp.status_code not in (401, 403):
-            resp.raise_for_status()
-            return resp.text
-        # Print the secret's name only, never its value.
-        print(f"    ⚠️  {name} refused (HTTP {resp.status_code})")
-    raise QuotaExceeded("All ScraperAPI keys were refused (invalid or out of credits)")
+    # Timeout is generous because ScraperAPI's own anti-bot bypass can take
+    # well over 30s.
+    payload = {"api_key": os.environ["SCRAPER_API_KEY"], "url": url}
+    resp = requests.get("https://api.scraperapi.com", params=payload, timeout=70)
+    if resp.status_code == 403:
+        raise QuotaExceeded("ScraperAPI returned 403 (monthly credits probably used up)")
+    resp.raise_for_status()
+    return resp.text
 
 
 def get_price(url):
@@ -103,7 +89,7 @@ def get_price(url):
     ScraperAPI charges for every page it returns, so it is only used when the
     direct request fails (for example because the CI runner's IP is blocked).
     """
-    if scraperapi_keys():
+    if os.environ.get("SCRAPER_API_KEY"):
         attempts = [fetch_direct, fetch_via_scraperapi, fetch_via_scraperapi]
     else:
         attempts = [fetch_direct] * 3

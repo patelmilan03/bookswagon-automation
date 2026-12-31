@@ -1,6 +1,4 @@
 """Offline tests. Run with: python -m unittest"""
-import contextlib
-import io
 import json
 import os
 import unittest
@@ -69,44 +67,6 @@ class GetPrice(unittest.TestCase):
         self.assertEqual(api.call_count, 2)
         self.assertIn("SECRET", str(caught.exception))
         self.assertEqual(tracker.describe_error(caught.exception), "HTTP 500")
-
-
-@mock.patch("tracker.time.sleep")
-@mock.patch("tracker.scraper.get", return_value=http_response(403))
-@mock.patch.dict(os.environ, {"SCRAPER_API_KEY": "FIRST", "SCRAPER_API_KEY_2": "SECOND"})
-class BackupKey(unittest.TestCase):
-    def keys_used(self, responses, error=None):
-        out = io.StringIO()
-        with mock.patch("tracker.requests.get", side_effect=responses) as api, \
-                contextlib.redirect_stdout(out):
-            if error:
-                with self.assertRaises(error):
-                    tracker.get_price(URL)
-            else:
-                self.assertEqual(tracker.get_price(URL), 1051.0)
-        self.assertNotIn("FIRST", out.getvalue())
-        self.assertNotIn("SECOND", out.getvalue())
-        return [c.kwargs["params"]["api_key"] for c in api.call_args_list]
-
-    def test_backup_is_untouched_while_first_key_works(self, *_):
-        self.assertEqual(self.keys_used([http_response(200, page())]), ["FIRST"])
-
-    def test_backup_is_used_when_first_key_is_refused(self, *_):
-        for status in (401, 403):
-            used = self.keys_used([http_response(status), http_response(200, page())])
-            self.assertEqual(used, ["FIRST", "SECOND"])
-
-    def test_server_error_does_not_switch_keys(self, *_):
-        used = self.keys_used([http_response(500), http_response(200, page())])
-        self.assertEqual(used, ["FIRST", "FIRST"])
-
-    def test_both_refused_fails_without_retrying(self, *_):
-        used = self.keys_used([http_response(403), http_response(403)], tracker.QuotaExceeded)
-        self.assertEqual(used, ["FIRST", "SECOND"])
-
-    def test_backup_alone_is_enough(self, *_):
-        with mock.patch.dict(os.environ, {"SCRAPER_API_KEY": ""}):  # unset secrets arrive empty
-            self.assertEqual(self.keys_used([http_response(200, page())]), ["SECOND"])
 
 
 class Main(unittest.TestCase):
