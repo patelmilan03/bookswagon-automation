@@ -51,7 +51,6 @@ window.Motion = (() => {
     const reply = (nodes, props, gap = 0) => nodes.length && anime.animate(nodes, { ...props, delay: anime.stagger(gap) });
     tile.addEventListener("pointerenter", (e) => {
       if (!on() || e.pointerType !== "mouse") return;
-      reply(all(".arrow", tile), { y: [{ to: -6, duration: 180 }, { to: 0, duration: 600, ease: "outElastic(1,.5)" }] });
       reply(all(".bar i", tile), { scaleY: [{ to: 0.86, duration: 160 }, { to: 1, duration: 600, ease: "outElastic(1,.5)" }] }, 45);
       reply(all(".gauge line.on", tile), { strokeWidth: [{ to: 8, duration: 140 }, { to: 5.5, duration: 420 }] }, 10);
     });

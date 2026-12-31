@@ -15,7 +15,7 @@ const LABELS = { tracking: "Tracking", paused: "Paused", bought: "Bought" };
 const DONE = { tracking: "Now tracking", paused: "Paused", bought: "Marked as bought:" };
 
 const $ = (id) => document.getElementById(id);
-const state = { books: [], history: {}, token: readToken(), renaming: null, gauge: null, focus: null, run: null, busy: false };
+const state = { books: [], history: {}, token: readToken(), renaming: null, gauge: null, focus: null, run: null, running: false, busy: false };
 
 /* ---------- Helpers ---------- */
 
@@ -320,30 +320,16 @@ function showPrices(book, points) {
   openDialog("prices");
 }
 
-// Books marked "pinned" in books.json, or every tracked book when none are.
-function topBooks() {
-  const pinned = state.books.filter((b) => b.pinned);
-  return pinned.length ? pinned : state.books.filter((b) => statusOf(b) === "tracking");
-}
+// Active books are the tracked ones: checked twice a day and shown at the top.
+const activeBooks = () => state.books.filter((b) => statusOf(b) === "tracking");
 
-function pinOnly(urls) {
-  return (books) => {
-    for (const b of books) {
-      if (urls.includes(b.url)) b.pinned = true;
-      else delete b.pinned;
-    }
-    return books;
-  };
-}
-
-function chooseTop() {
+function chooseActive() {
   if (!state.token) return openDialog("connect");
-  const top = topBooks();
-  $("top-list").replaceChildren(...state.books.map((b) => {
-    const box = el("input", { type: "checkbox", name: "book", value: b.url, checked: top.includes(b) });
+  $("active-list").replaceChildren(...state.books.filter((b) => statusOf(b) !== "bought").map((b) => {
+    const box = el("input", { type: "checkbox", name: "book", value: b.url, checked: statusOf(b) === "tracking" });
     return el("label", { className: "pick" }, box, el("span", {}, b.name, text("small", "", LABELS[statusOf(b)])));
   }));
-  openDialog("top");
+  openDialog("active");
 }
 
 function bookMenu(book, points) {
@@ -353,15 +339,7 @@ function bookMenu(book, points) {
   if (!state.token) return [...items, { label: "Connect to edit", action: () => openDialog("connect") }];
   for (const [next, label] of MOVES[statusOf(book)] || []) {
     items.push({ label, edits: true, action: () => save(
-      // A bought book leaves the top. JSON.stringify drops undefined.
-      updateBook(book.url, next === "bought" ? { status: next, pinned: undefined } : { status: next }), `books: ${book.name} is now ${next}`, `${DONE[next]} ${book.name}.`) });
-  }
-  const top = topBooks().map((b) => b.url), isTop = top.includes(book.url);
-  if (!isTop || top.length > 1) {
-    items.push({ label: isTop ? "Remove from top" : "Show at top", edits: true, action: () => save(
-      pinOnly(isTop ? top.filter((u) => u !== book.url) : [...top, book.url]),
-      `books: ${isTop ? "remove" : "show"} ${book.name} ${isTop ? "from" : "at"} top`,
-      isTop ? `Removed ${book.name} from the top.` : `${book.name} is now at the top.`) });
+      updateBook(book.url, { status: next }), `books: ${book.name} is now ${next}`, `${DONE[next]} ${book.name}.`) });
   }
   items.push({ label: "Rename", edits: true, action: () => {
     state.renaming = book.url;
@@ -413,19 +391,18 @@ function versusLowest(book) {
   return up ? `${up.toLocaleString("en-IN")}% above lowest, ${rupees(low)}` : "At its lowest";
 }
 
-// The chosen books as one element: pick a row to bring its price and line forward.
+// The active books as one element: pick a row to bring its price and line forward.
 function topTile(books) {
-  const chosen = state.books.some((b) => b.pinned);
   const head = el("div", { className: "head" },
-    el("div", {}, text("h2", "title", "Top books"), text("p", "sub", chosen ? "Chosen by you" : "All tracked books")),
-    state.books.length ? el("button", { type: "button", className: "chip", textContent: "Choose books", onclick: chooseTop, disabled: state.busy }) : null);
-  if (!books.length) return tile("w4 top-tile", head, text("p", "sub", "No books are being tracked. Add one, or choose books to show here."));
+    el("div", {}, text("h2", "title", "Active books"), text("p", "sub", "Checked twice a day")),
+    state.books.some((b) => statusOf(b) !== "bought") ? el("button", { type: "button", className: "chip", textContent: "Choose books", onclick: chooseActive, disabled: state.busy }) : null);
+  if (!books.length) return tile("w4 top-tile", head, text("p", "sub", "No active books. Add one, or choose a paused book to resume."));
 
   const hero = el("div", { className: "hero" }), plot = topChart(books);
   const rows = books.map((book) => {
     const pick = el("button", { type: "button", className: "pickrow" }, cover(book),
       el("span", { className: "name" }, book.name,
-        text("small", "", statusOf(book) === "tracking" ? versusLowest(book) : `${LABELS[statusOf(book)]}. ${versusLowest(book)}`)),
+        text("small", "", versusLowest(book))),
       priceOf(book) == null ? null : text("b", "", rupees(priceOf(book))));
     pick.addEventListener("click", () => focus(book, true));
     return { book, pick };
@@ -450,7 +427,7 @@ function topTile(books) {
     el("div", { className: "stage" }, hero, plot)));
 }
 
-// One tile per shelf: paused, bought, and tracked books that are not at the top.
+// One tile per shelf: paused and bought.
 function shelfTile(title, books, note, empty) {
   return tile("shelf", el("div", { className: "head" },
     el("div", {}, text("h2", "title", title), text("p", "sub", books.length ? note : empty)),
@@ -503,18 +480,23 @@ function gaugeTile(books) {
     el("span", {}, el("b", { textContent: rupees(high.price) }), day(high.date))));
 }
 
-// Most recent change among tracked books: (new - old) / old.
+// Latest recorded change for every active book: (new - old) / old.
 function latestTile(books) {
-  const changes = books.map((book) => ({ book, points: historyOf(book) })).filter((c) => c.points.length > 1)
-    .sort((a, b) => b.points.at(-1).date.localeCompare(a.points.at(-1).date));
-  if (!changes.length) return null;
-  const { book, points } = changes[0], [from, to] = points.slice(-2);
-  const change = ((to.price - from.price) / from.price) * 100;
-  const arrow = svg("svg", { class: "arrow", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
-  arrow.append(svg("path", { d: change < 0 ? "M12 4v16M5 13l7 7 7-7" : "M12 20V4M5 11l7-7 7 7" }));
-  return tile("", text("h2", "title", "Latest change"), text("p", "sub", `${book.name}, ${day(to.date)}`),
-    el("div", { className: "end" }, arrow, big(Math.abs(Math.round(change * 10) / 10), { before: change < 0 ? "−" : "+", after: "%", digits: 1 }),
-      text("p", "sub", `${rupees(from.price)} to ${rupees(to.price)}`)));
+  if (!books.length) return null;
+  const rows = books.map((book) => ({ book, points: historyOf(book) }))
+    .sort((a, b) => (b.points.length > 1 ? b.points.at(-1).date : "").localeCompare(a.points.length > 1 ? a.points.at(-1).date : ""));
+  return tile("shelf", text("h2", "title", "Latest changes"), text("p", "sub", "Most recent price change for each active book"),
+    el("ul", { className: "books" }, ...rows.map(({ book, points }) => {
+      if (points.length < 2) {
+        return el("li", {}, el("span", { className: "name" }, book.name,
+          text("small", "", points.length ? `No change since ${day(points[0].date)}` : "No price yet")), text("b", "", "–"));
+      }
+      const [from, to] = points.slice(-2), change = ((to.price - from.price) / from.price) * 100;
+      const amount = Math.abs(change).toLocaleString("en-IN", { maximumFractionDigits: 1 });
+      return el("li", {}, el("span", { className: "name" }, book.name,
+        text("small", "", `${rupees(from.price)} to ${rupees(to.price)}, ${day(to.date)}`)),
+      text("b", "", change < 0 ? `↓ ${amount}%` : `↑ ${amount}%`));
+    })));
 }
 
 function checkTile(run) {
@@ -561,9 +543,10 @@ function addTile() {
 function render() {
   $("access").textContent = state.token ? "Disconnect" : "Connect to edit";
   const by = (status) => state.books.filter((b) => statusOf(b) === status);
-  const top = topBooks(), moved = movedBooks();
-  const others = by("tracking").filter((b) => !top.includes(b));
-  if (!state.gauge) state.gauge = top.find((b) => moved.includes(b))?.url;
+  $("run").textContent = state.running ? "Checking…" : "Run now";
+  $("run").disabled = state.running;
+  const active = activeBooks(), moved = movedBooks();
+  if (!state.gauge) state.gauge = active.find((b) => moved.includes(b))?.url;
 
   // Each row fills four columns. Its first or last tile takes the spare width.
   const row = (spare, ...cells) => {
@@ -577,12 +560,11 @@ function render() {
     });
   };
   const tiles = [
-    ...row("first", [topTile(top), "a", 4]),
-    ...row("first", [moved.length ? gaugeTile(moved) : null, "c", 2], [state.run && checkTile(state.run), "d", 1], [latestTile(by("tracking")), "k", 1]),
-    ...row("first", [others.length ? shelfTile("Also tracking", others, "Checked twice a day") : null, "n", 4]),
+    ...row("first", [topTile(active), "a", 4]),
+    ...row("last", [moved.length ? gaugeTile(moved) : null, "c", 2], [latestTile(active), "k", 2]),
     ...row("first", [shelfTile("Paused", by("paused"), "Not being checked. Prices are the last recorded.", "No paused books."), "e", 2],
       [shelfTile("Bought", by("bought"), "Prices are the last recorded, not what you paid.", "No bought books yet."), "b", 2]),
-    ...row("last", [monthTile(state.books), "n", 2], [addTile(), "k", 2]),
+    ...row("last", [monthTile(state.books), "n", 2], [state.run && checkTile(state.run), "d", 1], [addTile(), "k", 1]),
   ];
 
   resizes.disconnect();
@@ -591,11 +573,48 @@ function render() {
   tiles.forEach(Motion.hover);
 }
 
+const RUNS = "/actions/workflows/price-tracker.yml";
+
 async function loadRun() {
   try {
-    const res = await github("/actions/workflows/price-tracker.yml/runs?per_page=1&status=completed", {}, "");
+    const res = await github(`${RUNS}/runs?per_page=1&status=completed`, {}, "");
     return (await res.json()).workflow_runs[0] || null;
   } catch { return null; /* Optional: prices still load without it. */ }
+}
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// Starts the price check on GitHub, waits for it, then shows the new prices.
+async function runNow() {
+  if (!state.token) return openDialog("connect");
+  state.running = true;
+  render();
+  say("Starting a price check…");
+  try {
+    const newest = async (query = "") => (await (await github(`${RUNS}/runs?event=workflow_dispatch&per_page=1${query}`)).json()).workflow_runs[0];
+    const before = (await newest())?.id || 0;
+    await github(`${RUNS}/dispatches`, { method: "POST", body: JSON.stringify({ ref: BRANCH }) });
+    say("Checking prices. This usually takes under a minute.");
+    let run;
+    for (let tries = 0; tries < 60; tries++) {
+      await pause(5000);
+      // One failed poll is not a failed check.
+      run = await newest().catch(() => null);
+      if (run && run.id > before && run.status === "completed") break;
+      run = null;
+    }
+    if (!run) return say("The check is still running on GitHub. Reload this page in a few minutes.");
+    state.run = run;
+    [state.books, state.history] = await Promise.all([loadFile("books.json"), loadFile("price_history.json")]);
+    say(run.conclusion === "success" ? "Prices checked." : "The check finished with a problem. Open “View run” under Last check for details.");
+  } catch (error) {
+    say(error.status === 403 || error.status === 404
+      ? "This token can't start checks. On GitHub, edit the token and set Actions to “Read and write”."
+      : error.status === 401 ? explain(error) : "Could not start or follow the check. Look at the Actions tab on GitHub before trying again.");
+  } finally {
+    state.running = false;
+    render();
+  }
 }
 
 /* ---------- Colours ---------- */
@@ -656,11 +675,24 @@ $("add-form").addEventListener("submit", async (e) => {
   if (saved) form.reset();
 });
 
-$("top-form").addEventListener("submit", (e) => {
+$("active-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const urls = [...e.target.querySelectorAll("input:checked")].map((i) => i.value);
-  saveFrom("top", pinOnly(urls), "books: choose top books", urls.length ? "Top books saved." : "Showing all tracked books at the top.");
+  const want = new Map([...e.target.querySelectorAll("input")].map((i) => [i.value, i.checked ? "tracking" : "paused"]));
+  const changed = state.books.filter((b) => want.has(b.url) && want.get(b.url) !== statusOf(b));
+  if (!changed.length) return $("active").close();
+  const resumed = changed.filter((b) => want.get(b.url) === "tracking").length, paused = changed.length - resumed;
+  const urls = new Set(changed.map((b) => b.url));
+  saveFrom("active", (books) => {
+    for (const b of books) {
+      delete b.pinned; // left by an earlier version of this page
+      if (urls.has(b.url)) b.status = want.get(b.url);
+    }
+    return books;
+  }, "books: choose active books", [
+    resumed && `Resumed ${resumed}.`, paused && `Paused ${paused}.`, resumed && "New prices come with the next check.",
+  ].filter(Boolean).join(" "));
 });
+$("run").addEventListener("click", runNow);
 
 $("rename-form").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -696,7 +728,7 @@ $("connect-form").addEventListener("submit", async (e) => {
 });
 
 $("repo-name").textContent = REPO;
-$("token-link").href = `https://github.com/settings/personal-access-tokens/new?name=Book+prices+dashboard&target_name=${REPO.split("/")[0]}&contents=write`;
+$("token-link").href = `https://github.com/settings/personal-access-tokens/new?name=Book+prices+dashboard&target_name=${REPO.split("/")[0]}&contents=write&actions=write`;
 
 (async () => {
   try {

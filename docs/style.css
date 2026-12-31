@@ -116,7 +116,6 @@ h1 { font-size: 40px; line-height: 1; font-weight: 500; letter-spacing: -.04em; 
 .ends b { display: block; color: var(--ink); font-size: 15px; font-weight: 500; }
 .ends span:last-child { text-align: right; }
 
-.arrow { display: block; width: 34px; height: 34px; margin-bottom: 4px; }
 .month { flex: 1; display: flex; gap: 24px; justify-content: space-between; }
 .month .big { margin-top: 10px; }
 .bars { display: flex; gap: 14px; align-items: stretch; list-style: none; }
@@ -127,6 +126,7 @@ h1 { font-size: 40px; line-height: 1; font-weight: 500; letter-spacing: -.04em; 
 
 .cta { justify-content: space-between; align-items: flex-start; border: 0; text-align: left; color: var(--ink); }
 .cta .huge { color: var(--c); font-size: clamp(44px, 6vw, 80px); font-weight: 500; line-height: .95; letter-spacing: -.05em; }
+.cta.w1 .huge { font-size: 52px; }
 
 /* ---------- Menu and dialogs ---------- */
 .menu { position: fixed; inset: auto; min-width: 190px; max-width: min(340px, calc(100vw - 24px)); padding: 6px; border: 0; border-radius: 20px; background: var(--fg); color: var(--chrome); transform-origin: top right; }
