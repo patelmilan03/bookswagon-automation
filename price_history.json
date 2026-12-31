@@ -235,5 +235,14 @@
         "price": 1805.0
       }
     ]
+  },
+  "https://www.bookswagon.com/book/morning-star-pierce-brown/9780345539861": {
+    "history": [
+      {
+        "date": "2026-12-31",
+        "price": 1525.0
+      }
+    ],
+    "price": 1525.0
   }
 }
