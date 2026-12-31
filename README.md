@@ -48,6 +48,7 @@ To enable notifications and bypass anti-bot protections, configure the following
 | Secret Name | Required? | Description |
 |---|---|---|
 | `SCRAPER_API_KEY` | Recommended | Used when Bookswagon blocks GitHub's IP. Get a free key (1,000 credits/month) from [ScraperAPI](https://www.scraperapi.com/). |
+| `SCRAPER_API_KEY_2` | Optional | Backup key, used only when `SCRAPER_API_KEY` is invalid or out of credits. |
 | `TELEGRAM_BOT_TOKEN` | Optional | Create a bot using [@BotFather](https://t.me/BotFather) on Telegram and paste the token. |
 | `TELEGRAM_CHAT_ID` | Optional | Your Telegram Chat ID. (Find via `@userinfobot` or checking bot API updates). |
 | `DISCORD_WEBHOOK_URL` | Optional | Create a webhook in your Discord Server's channel settings and paste the URL here. |
