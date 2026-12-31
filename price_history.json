@@ -155,7 +155,7 @@
     ]
   },
   "https://www.bookswagon.com/book/dungeon-crawler-carl-matt-dinniman/9780241816271": {
-    "price": 665.0,
+    "price": 699.0,
     "history": [
       {
         "date": "2026-09-14",
@@ -188,11 +188,15 @@
       {
         "date": "2026-11-18",
         "price": 665.0
+      },
+      {
+        "date": "2026-12-31",
+        "price": 699.0
       }
     ]
   },
   "https://www.bookswagon.com/book/dungeon-crawler-carl-matt-dinniman/9780593820247": {
-    "price": 1805.0,
+    "price": 2083.0,
     "history": [
       {
         "date": "2026-09-14",
@@ -233,6 +237,10 @@
       {
         "date": "2026-11-20",
         "price": 1805.0
+      },
+      {
+        "date": "2026-12-31",
+        "price": 2083.0
       }
     ]
   },
